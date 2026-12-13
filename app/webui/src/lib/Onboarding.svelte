@@ -14,6 +14,7 @@
     NotebookPen,
     FileUp,
     Phone,
+    Sparkles,
   } from 'lucide-svelte';
   import Robot from './Robot.svelte';
   import DownloadGame from './DownloadGame.svelte';
@@ -41,6 +42,14 @@
   const anythingFailed = $derived(
     ui.model.status === 'failed' || diarizerState === 'failed'
   );
+
+  // optional local cleanup model — never blocks onboarding
+  const cleanupStatus = $derived(ui.cleanupModel?.status || 'notDownloaded');
+  const cleanupReady = $derived(cleanupStatus === 'ready');
+  const cleanupBusy = $derived(
+    cleanupStatus === 'downloading' || cleanupStatus === 'loading'
+  );
+  const cleanupFraction = $derived(ui.cleanupModel?.fraction || 0);
 
   // ── permissions, all three required ─────────────────────────
   const allPermissionsDone = $derived(
@@ -349,7 +358,7 @@
           </div>
           <h1>{allDownloadsReady ? 'all set' : 'one-time downloads'}</h1>
 
-          {#if modelReady && diarizerReady}
+          {#if modelReady && diarizerReady && (cleanupReady || cleanupStatus === 'notDownloaded')}
             <p class="note">
               <WifiOff size={15} /> everything's installed, from here on, everything
               happens offline.
@@ -437,6 +446,70 @@
                       ? `${Math.round(diarizerFraction * 100)}% downloading${ui.transcribe.eta ? ` · ${ui.transcribe.eta}` : ''}`
                       : 'starting…'}
                   </p>
+                {/if}
+              </div>
+            </div>
+
+            <!-- optional local cleanup model -->
+            <div
+              class="card dlrow"
+              class:done={cleanupReady}
+              class:failed={cleanupStatus === 'failed'}
+            >
+              <span
+                class="tile"
+                style="background:var(--butter)"><Sparkles size={21} /></span
+              >
+              <div class="body">
+                <header class="rowhead">
+                  <strong>the pen</strong><span class="mono-kicker"
+                    >cleanup · optional · ~242 mb</span
+                  >
+                </header>
+                {#if cleanupReady}
+                  <p class="stat done"><Check size={12} /> ready — dictation gets cleaned locally</p>
+                {:else if cleanupStatus === 'failed'}
+                  <p class="error">{ui.cleanupModel?.error}</p>
+                  <button
+                    class="btn btn-pink small"
+                    onclick={() =>
+                      send({
+                        type: 'setSetting',
+                        key: 'cleanupModelEnabled',
+                        value: true,
+                      })}
+                    >try again</button
+                  >
+                {:else if cleanupStatus === 'loading'}
+                  <div class="progress"><div style="width:96%"></div></div>
+                  <p class="stat">waking it up…</p>
+                {:else if cleanupStatus === 'downloading'}
+                  <div class="progress">
+                    <div
+                      style="width:{Math.max(3, cleanupFraction * 100)}%"
+                    ></div>
+                  </div>
+                  <p class="stat">
+                    {cleanupFraction > 0.01
+                      ? `${Math.round(cleanupFraction * 100)}% · ~${Math.round(cleanupFraction * 242)} / ~242 mb`
+                      : 'starting…'}
+                  </p>
+                {:else}
+                  <p class="stat">
+                    a second, optional brain that rewrites dictation into
+                    clean slack-ready text — punctuation, paragraphs, no
+                    ums. entirely local.
+                  </p>
+                  <button
+                    class="btn btn-pink small"
+                    onclick={() =>
+                      send({
+                        type: 'setSetting',
+                        key: 'cleanupModelEnabled',
+                        value: true,
+                      })}
+                    >add it — optional</button
+                  >
                 {/if}
               </div>
             </div>
