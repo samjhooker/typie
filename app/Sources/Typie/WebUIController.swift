@@ -382,6 +382,7 @@ final class WebUIController: NSObject, NSWindowDelegate {
                 "meetingMixMic": settings.meetingMixMic,
                 "aiEnabled": settings.aiEnabled,
                 "dictationCleanupEnabled": settings.dictationCleanupEnabled,
+                "cleanupModelEnabled": settings.cleanupModelEnabled,
                 "transcriptsKeepAudio": settings.transcriptsKeepAudio,
                 "appearance": settings.appearance,
             ],
@@ -391,6 +392,7 @@ final class WebUIController: NSObject, NSWindowDelegate {
                 "screen": SystemAudioRecorder.permissionGranted(),
             ],
             "model": modelStatusDict(),
+            "cleanupModel": cleanupModelStatusDict(),
             "modelsExist": ModelManager.modelsExist(),
             "meeting": [
                 "isCapturing": MeetingController.shared.isCapturing,
@@ -510,6 +512,21 @@ final class WebUIController: NSObject, NSWindowDelegate {
 
     private func modelStatusDict() -> [String: Any] {
         switch ModelManager.shared.status {
+        case .notDownloaded:
+            return ["status": "notDownloaded", "fraction": 0.0, "error": ""]
+        case .downloading(let fraction):
+            return ["status": "downloading", "fraction": fraction, "error": ""]
+        case .loading:
+            return ["status": "loading", "fraction": 0.98, "error": ""]
+        case .ready:
+            return ["status": "ready", "fraction": 1.0, "error": ""]
+        case .failed(let message):
+            return ["status": "failed", "fraction": 0.0, "error": message]
+        }
+    }
+
+    private func cleanupModelStatusDict() -> [String: Any] {
+        switch CleanupModelManager.shared.status {
         case .notDownloaded:
             return ["status": "notDownloaded", "fraction": 0.0, "error": ""]
         case .downloading(let fraction):
@@ -1001,7 +1018,7 @@ extension WebUIController: WKNavigationDelegate {
             if let bool = value as? Bool {
                 settings.dictationCleanupEnabled = bool
                 AppLog.event("settings: dictation cleanup \(bool ? "enabled" : "disabled")")
-                if bool, !DictationCleanup.isSupported {
+                if bool, !DictationCleanup.isSupported, !settings.cleanupModelEnabled {
                     let alert = NSAlert()
                     alert.messageText = "cleanup needs apple intelligence"
                     alert.informativeText = """
@@ -1016,6 +1033,11 @@ extension WebUIController: WKNavigationDelegate {
                     NSApp.activate(ignoringOtherApps: true)
                     alert.runModal()
                 }
+            }
+        case "cleanupModelEnabled":
+            if let bool = value as? Bool {
+                settings.cleanupModelEnabled = bool
+                AppLog.event("settings: local cleanup model \(bool ? "enabled" : "disabled")")
             }
         case "meetingMixMic":
             if let bool = value as? Bool { settings.meetingMixMic = bool }

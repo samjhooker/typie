@@ -123,6 +123,28 @@
     </div>
     <div class="row">
       <div class="rowtxt">
+        <Sparkles size={14} />
+        <strong>local cleanup model</strong>
+        <span>
+          use the downloadable on-device T5 model instead of Apple
+          Intelligence for clean up above. downloads ~242 mb once.
+        </span>
+        <span class="ai-note">
+          {#if ui.cleanupModel?.status === 'downloading'}
+            downloading… {Math.round((ui.cleanupModel.fraction ?? 0) * 100)}%
+          {:else if ui.cleanupModel?.status === 'loading'}
+            starting local model…
+          {:else if ui.cleanupModel?.status === 'ready'}
+            ready — dictation is cleaned locally.
+          {:else if ui.cleanupModel?.status === 'failed'}
+            {ui.cleanupModel.error || 'local cleanup model failed to start.'}
+          {/if}
+        </span>
+      </div>
+      <Toggle setting="cleanupModelEnabled" />
+    </div>
+    <div class="row">
+      <div class="rowtxt">
         <Rocket size={14} />
         <strong>launch at login</strong>
         <span>typie waits in the menu bar from boot</span>

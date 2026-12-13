@@ -111,6 +111,13 @@ final class SettingsStore: ObservableObject {
     @Published var dictationCleanupEnabled: Bool {
         didSet { defaults.set(dictationCleanupEnabled, forKey: "dictationCleanupEnabled") }
     }
+    /// Use the local T5 cleanup model (downloads ~242MB on first use). Default OFF.
+    @Published var cleanupModelEnabled: Bool {
+        didSet {
+            defaults.set(cleanupModelEnabled, forKey: "cleanupModelEnabled")
+            updateCleanupModel()
+        }
+    }
     /// "system" (follows macOS) | "light" | "dark", webui + window chrome
     @Published var appearance: String {
         didSet {
@@ -142,13 +149,33 @@ final class SettingsStore: ObservableObject {
         transcriptsKeepAudio = defaults.object(forKey: "transcriptsKeepAudio") as? Bool ?? true
         aiEnabled = defaults.object(forKey: "aiEnabled") as? Bool ?? true
         dictationCleanupEnabled = defaults.object(forKey: "dictationCleanupEnabled") as? Bool ?? true
+        cleanupModelEnabled = defaults.object(forKey: "cleanupModelEnabled") as? Bool ?? false
         appearance = defaults.string(forKey: "appearance") ?? "system"
         Self.applyAppearance(appearance)
+    }
+
+    private var cleanupModelTask: Task<Void, Never>?
+
+    private func updateCleanupModel() {
+        cleanupModelTask?.cancel()
+        cleanupModelTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                if self.cleanupModelEnabled {
+                    try await CleanupModelManager.shared.downloadAndLoad()
+                } else {
+                    await CleanupModelManager.shared.unload()
+                }
+            } catch {
+                AppLog.event("cleanup model: failed - \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Applies the current launch-at-login preference to the system.
     /// Called once at app start since init assignments don't fire didSet.
     func syncLaunchAtLogin() {
+        if cleanupModelEnabled { updateCleanupModel() }
         guard #available(macOS 13.0, *) else { return }
         do {
             let service = SMAppService.mainApp

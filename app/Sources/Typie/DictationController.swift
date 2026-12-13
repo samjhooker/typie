@@ -174,7 +174,13 @@ final class DictationController: ObservableObject {
             if settings?.dictationCleanupEnabled == true,
                text.split(separator: " ").count >= 4 {
                 let cleanupStarted = Date()
-                let cleaned = await DictationCleanup.clean(text)
+                let cleaned: String?
+                if settings?.cleanupModelEnabled == true,
+                   CleanupModelManager.shared.isReady {
+                    cleaned = await callCleanupServer(text)
+                } else {
+                    cleaned = await DictationCleanup.clean(text)
+                }
                 totalMs += Date().timeIntervalSince(cleanupStarted) * 1_000
                 // a fresh recording started while the model was working:
                 // drop this whole result, cleaned or not
@@ -209,6 +215,25 @@ final class DictationController: ObservableObject {
             if Task.isCancelled { return }
             AppLog.event("ERROR transcription failed: \(error)")
             finishWithFailure()
+        }
+    }
+
+    private func callCleanupServer(_ text: String) async -> String? {
+        guard let url = URL(string: "http://localhost:8765/format") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body = try? JSONSerialization.data(withJSONObject: ["text": text])
+        request.httpBody = body
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return result?["result"] as? String
+        } catch {
+            return nil
         }
     }
 

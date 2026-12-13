@@ -28,6 +28,8 @@ enum AppPaths {
     static let historyFile: URL = supportDir.appendingPathComponent("transcriptions.json")
 
     static let statsFile: URL = supportDir.appendingPathComponent("stats.json")
+
+    static let cleanupModelDir: URL = modelsRoot.appendingPathComponent("cleanup-model", isDirectory: true)
 }
 
 enum FontLoader {

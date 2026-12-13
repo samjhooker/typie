@@ -20,8 +20,10 @@ export const ui = $state({
     transcriptsKeepAudio: true,
     aiEnabled: true,
     dictationCleanupEnabled: true,
+    cleanupModelEnabled: false,
     appearance: 'system', // 'system' | 'light' | 'dark'
   },
+  cleanupModel: { status: 'notDownloaded', fraction: 0, error: '' },
   permissions: { mic: false, ax: false, screen: false },
   model: { status: 'notDownloaded', fraction: 0, error: '' },
   modelsExist: false,
@@ -148,6 +150,7 @@ export function applyPush(s) {
     } catch {}
   }
   Object.assign(ui.model, s.model);
+  if (s.cleanupModel) Object.assign(ui.cleanupModel, s.cleanupModel);
   ui.modelsExist = s.modelsExist;
   ui.eta = s.eta ?? '';
   Object.assign(ui.transcribe, s.transcribe);
