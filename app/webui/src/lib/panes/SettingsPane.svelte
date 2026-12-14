@@ -17,6 +17,7 @@
     AudioLines,
     SunMoon,
     Sparkles,
+    Check,
   } from 'lucide-svelte';
 
   function fmtBytes(b) {
@@ -25,6 +26,12 @@
     return gb >= 1 ? `${gb.toFixed(1)} gb` : `${Math.round(b / 1024 ** 2)} mb`;
   }
 
+
+  // cleanupMode lives in ui.settings (synced by bridge pushes); the select
+  // binds straight to it and onchange sends the change to Swift.
+  function onCleanupModeChange(e) {
+    send({ type: 'setSetting', key: 'cleanupMode', value: e.currentTarget.value });
+  }
 
   const hours = $derived.by(() => {
     const buckets = Array(24).fill(0);
@@ -105,43 +112,46 @@
         <Sparkles size={14} />
         <strong>clean up dictation</strong>
         <span>
-          on-device Apple Intelligence removes filler words and adds grammar,
-          punctuation and paragraph breaks before pasting.
+          choose how typie cleans up your dictation before pasting.
         </span>
-        <span class="ai-note">
+      </div>
+      <div class="row" style="margin-top: 8px;">
+        <select
+          class="cleanup-select"
+          bind:value={ui.settings.cleanupMode}
+          onchange={onCleanupModeChange}
+        >
+          <option value="none">None — paste exactly what I said</option>
+          <option value="apple">Apple Intelligence (built-in, macOS 26+)</option>
+          <option value="local">Custom model (local T5, ~242 MB download)</option>
+        </select>
+      </div>
+      <div class="ai-note" style="margin-top: 8px;">
+        {#if ui.settings.cleanupMode === 'apple'}
           {#if ui.aiSettingSupported}
-            needs macOS 26 with Apple Intelligence turned on in System Settings.
-            if it's off there, typie pastes exactly what it hears.
+            Uses macOS 26+ on-device Apple Intelligence. Filler removal, grammar,
+            punctuation, paragraph breaks. Nothing leaves this Mac.
           {:else}
-            this Mac doesn't offer Apple Intelligence right now, so typie
-            pastes exactly what it hears until you turn it on in System
-            Settings › Apple Intelligence & Siri.
+            This Mac doesn't offer Apple Intelligence (needs macOS 26+ with
+            Apple Intelligence enabled in System Settings). Falls back to raw text.
           {/if}
-        </span>
-      </div>
-      <Toggle setting="dictationCleanupEnabled" />
-    </div>
-    <div class="row">
-      <div class="rowtxt">
-        <Sparkles size={14} />
-        <strong>local cleanup model</strong>
-        <span>
-          use the downloadable on-device T5 model instead of Apple
-          Intelligence for clean up above. downloads ~242 mb once.
-        </span>
-        <span class="ai-note">
+        {:else if ui.settings.cleanupMode === 'local'}
           {#if ui.cleanupModel?.status === 'downloading'}
-            downloading… {Math.round((ui.cleanupModel.fraction ?? 0) * 100)}%
+            <Sparkles size={12} /> Downloading… {Math.round((ui.cleanupModel.fraction ?? 0) * 100)}%
+            ({Math.round((ui.cleanupModel.fraction ?? 0) * 242)} / ~242 MB)
           {:else if ui.cleanupModel?.status === 'loading'}
-            starting local model…
+            <Sparkles size={14} /> Starting local model…
           {:else if ui.cleanupModel?.status === 'ready'}
-            ready — dictation is cleaned locally.
+            <Check size={12} /> Custom model ready — dictation cleaned locally.
           {:else if ui.cleanupModel?.status === 'failed'}
-            {ui.cleanupModel.error || 'local cleanup model failed to start.'}
+            <span style="color: var(--pink)">{ui.cleanupModel?.error || 'Failed to start local model'}</span>
+          {:else}
+            <span>Not downloaded yet. Enable to download ~242 MB (one-time).</span>
           {/if}
-        </span>
+        {:else}
+          No cleanup — your words are pasted exactly as spoken.
+        {/if}
       </div>
-      <Toggle setting="cleanupModelEnabled" />
     </div>
     <div class="row">
       <div class="rowtxt">
@@ -240,271 +250,519 @@
     </div>
   </section>
 
-  <!-- stats, formerly its own pane, now lives in Settings -->
-  <!-- privacy -->
-  <section class="card privacy">
-    <h3>
-      <span
-        class="ico"
-        style="background:var(--mint); color:#02453C"><Lock size={15} /></span
-      > privacy
-    </h3>
-    <p class="pledge">
-      audio goes mic → model → garbage collector. nothing is uploaded, ever.
-      delete the app and nothing remains. that's not a policy, it's the
-      architecture.
-    </p>
-  </section>
+  <footer>
+    <p class="small">typie v0.3.0 · open source · MIT</p>
+  </footer>
 </div>
 
 <style>
   .wrap {
-    padding: 28px 32px 48px;
-    max-width: 760px;
-    margin: 0 auto;
-  }
-
-  .head {
-    margin-bottom: 22px;
-  }
-  .head h2 {
-    font-size: 26px;
-  }
-  .head p {
-    font-size: 13px;
-    color: var(--text-3);
-    margin-top: 4px;
-  }
-  .hint-hand {
-    font-size: 16px;
-    color: var(--mint-live);
-    margin-left: 8px;
-  }
-
-  section {
-    padding: 22px 24px;
-    margin-bottom: 16px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
 
-  h3 {
+  .card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .card h3 {
+    margin: 0 0 12px;
+    font-size: 14px;
+    font-weight: 600;
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: 14px;
-    letter-spacing: -0.01em;
-  }
-  .ico {
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
-    flex-shrink: 0;
+    gap: 8px;
   }
 
-  .keyblock {
-    padding: 16px;
-    background: var(--paper);
-    border-radius: 16px;
-    border: 1px solid var(--line);
+  .ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
   }
 
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 12px;
   }
+
   .rowtxt {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-size: 13.5px;
-    color: var(--ink);
-  }
-  .rowtxt strong {
-    font-weight: 700;
-  }
-  .rowtxt span {
-    flex-basis: 100%;
-    font-size: 11.5px;
-    color: var(--text-3);
-    margin-left: 22px;
-  }
-  .rowtxt svg {
-    color: var(--text-3);
-    flex-shrink: 0;
-  }
-
-  /* appearance segmented control, system | light | dark */
-  /* :global — bits-ui renders the root + items (scoped CSS can't reach them) */
-  :global(.ap-seg) {
-    display: inline-flex;
-    background: var(--paper);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 3px;
+    flex-direction: column;
     gap: 2px;
+  }
+
+  .rowtxt strong {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .rowtxt span {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .keyblock {
+    margin-top: 8px;
+  }
+
+  .ai-note {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .ai-note .error {
+    color: var(--pink);
+  }
+
+  .cleanup-select {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .cleanup-select:focus {
+    outline: none;
+    border-color: var(--pink);
+    box-shadow: 0 0 0 2px var(--pink-alpha);
+  }
+
+  .progress {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress > div {
+    height: 100%;
+    background: var(--pink);
+    transition: width 0.2s;
+  }
+
+  .stat {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .stat.done {
+    color: var(--green);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .btn-ghost:hover {
+    background: var(--hover);
+  }
+
+  .small {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+
+  .small {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .head {
+    margin-bottom: 8px;
+  }
+
+  .head h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+
+  .head p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .trio {
+    display: flex;
+    gap: 12px;
+  }
+
+  .trio-card {
+    flex: 1;
+    background: var(--card);
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+  }
+
+  .tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+
+  .trio-card strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+
+  .trio-card span {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .welcome {
+    text-align: center;
+  }
+
+  .welcome h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+  }
+
+  .welcome .sub {
+    margin: 0 0 24px;
+    color: var(--text-dim);
+  }
+
+  .trio {
+    display: flex;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .trio-card {
+    flex: 1;
+    background: var(--card);
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+  }
+
+  .tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+
+  .trio-card strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+
+  .trio-card span {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .card.feat {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .tile.sm {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .feat-row {
+    display: flex;
+    gap: 12px;
+  }
+
+  .card.feat {
+    flex: 1;
+    background: var(--card);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .btn {
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+  }
+
+  .btn-pink {
+    background: var(--pink);
+    color: white;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  .small {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  .keyblock {
+    margin-top: 8px;
+  }
+
+  .perm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .perm-list > div {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .perm-list .tile {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
     flex-shrink: 0;
   }
-  :global(.ap-seg .ap-segitem) {
-    padding: 5px 14px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-3);
-    transition:
-      background 0.18s var(--ease-out),
-      color 0.18s var(--ease-out);
-  }
-  :global(.ap-seg .ap-segitem:hover) {
-    color: var(--ink);
-  }
-  :global(.ap-seg .ap-segitem.on) {
-    background: var(--hotpink);
-    color: var(--on-accent, #fff);
-  }
 
-  .privacy {
-    background: var(--card-mint);
-    border-color: transparent;
-  }
-  .pledge {
-    font-size: 13.5px;
-    line-height: 1.65;
-    color: var(--green-deep);
-  }
-
-  /* stats, transplanted from StatsPane */
-  .alltime {
-    background: var(--card-blue);
-    color: var(--peri-ink);
-    margin-left: 4px;
-  }
-  .stats-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 12px;
-  }
-  .stat {
-    position: relative;
-    overflow: hidden;
-    padding: 16px 18px;
-    border-radius: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .stat.pink {
-    background: var(--pink-band);
-  }
-  .stat.blue {
-    background: var(--card-blue);
-  }
-  .stat.mint {
-    background: var(--card-mint);
-  }
-  .stat.butter {
-    background: var(--card-cream);
-  }
-  .stat strong {
-    font-size: 24px;
-    letter-spacing: -0.03em;
-    color: var(--ink);
-    line-height: 1.05;
-  }
-  .stat p {
-    font-size: 11.5px;
-    color: var(--text-3);
-  }
-  .doodle {
-    position: absolute;
-    right: 10px;
-    bottom: 6px;
-    font-size: 18px;
-    opacity: 0.7;
-    transform: rotate(-6deg);
-  }
-  .stats-grid2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-  @media (max-width: 700px) {
-    .stats-grid2 {
-      grid-template-columns: 1fr;
-    }
-  }
-  .panel {
-    padding: 16px 18px;
-    border-radius: 16px;
-    background: var(--paper);
-    border: 1px solid var(--line);
-  }
-  .panel h4 {
-    font-size: 13px;
-    margin-bottom: 12px;
-    color: var(--ink);
-  }
-  .bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 5px;
-    height: 110px;
-  }
-  .barcol {
+  .perm-list .body {
     flex: 1;
+  }
+
+  .perm-list strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 2px;
+  }
+
+  .perm-list p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .perms .perm-list {
+    margin-top: 8px;
+  }
+
+  .perms .perm-list > div {
+    margin-bottom: 8px;
+  }
+
+  .card .body {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 5px;
-    height: 100%;
-  }
-  .bar {
-    width: 100%;
-    max-width: 22px;
-    border-radius: 6px 6px 3px 3px;
-    background: var(--sky);
-    align-self: flex-end;
-    margin-top: auto;
-    transition: height 0.4s var(--spring);
-  }
-  .bar.hot {
-    background: var(--hotpink);
-  }
-  .lbl {
-    font-size: 9px;
-    letter-spacing: 0;
-  }
-  .foot {
-    margin-top: 12px;
-    font-size: 10px;
-  }
-  .clockrow {
-    display: grid;
-    grid-template-columns: repeat(12, 1fr);
     gap: 4px;
   }
-  .cell {
-    aspect-ratio: 1;
-    border-radius: 5px;
-    background: var(--wash);
+
+  .card .body .stat {
+    font-size: 11px;
+    color: var(--text-dim);
   }
-  .cell.on {
-    background: color-mix(
-      in srgb,
-      var(--periwinkle) calc(var(--a) * 100%),
-      rgba(111, 143, 251, 0.12)
-    );
+
+  .card .body .stat.done {
+    color: var(--green);
   }
-  .closer {
-    font-size: 18px;
-    color: var(--ink);
-    transform: rotate(-1deg);
-    display: inline-block;
+
+  .card dlrow {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .card .dlrow > div {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .card .dlrow > div:last-child {
+    border-bottom: none;
+  }
+
+  .card dlrow header.rowhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .card .dlrow header.rowhead strong {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .rowhead .mono-kicker {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .card .body .error {
+    color: var(--pink);
+    font-size: 11px;
+  }
+
+  .progress {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress > div {
+    height: 100%;
+    background: var(--pink);
+    transition: width 0.2s;
+  }
+
+  .dlrow .body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .dlrow .body p {
+    margin: 0;
+    font-size: 12px;
+  }
+
+  .dlrow .body span {
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+
+  .dlrow header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .dlrow header strong {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .dlrow .mono-kicker {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .card .dlrow > div:last-child {
+    border-bottom: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .row > div {
+    flex: 1;
+  }
+
+  .ai-note {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .ai-note .error {
+    color: var(--pink);
+  }
+
+  .cleanup-select {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .cleanup-select:focus {
+    outline: none;
+    border-color: var(--pink);
+    box-shadow: 0 0 0 2px var(--pink-alpha);
+  }
+
+  .progress {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress > div {
+    height: 100%;
+    background: var(--pink);
+    transition: width 0.2s;
+  }
+
+  .row > .cleanup-select {
+    max-width: 320px;
+  }
+
+  .row > .ai-note {
+    flex: 1;
+  }
+
+  .row > input[type="hidden"] {
+    display: none;
+  }
+
+  .cleanup-select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 8px center;
+    background-repeat: no-repeat;
+    background-size: 16px;
+    padding-right: 32px;
   }
 </style>

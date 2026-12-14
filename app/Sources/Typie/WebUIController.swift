@@ -383,6 +383,7 @@ final class WebUIController: NSObject, NSWindowDelegate {
                 "aiEnabled": settings.aiEnabled,
                 "dictationCleanupEnabled": settings.dictationCleanupEnabled,
                 "cleanupModelEnabled": settings.cleanupModelEnabled,
+                "cleanupMode": settings.cleanupMode,
                 "transcriptsKeepAudio": settings.transcriptsKeepAudio,
                 "appearance": settings.appearance,
             ],
@@ -1036,8 +1037,14 @@ extension WebUIController: WKNavigationDelegate {
             }
         case "cleanupModelEnabled":
             if let bool = value as? Bool {
-                settings.cleanupModelEnabled = bool
+                // onboarding card: enabling the local model selects local mode
+                settings.cleanupMode = bool ? "local" : (settings.cleanupMode == "local" ? "none" : settings.cleanupMode)
                 AppLog.event("settings: local cleanup model \(bool ? "enabled" : "disabled")")
+            }
+        case "cleanupMode":
+            if let str = value as? String, ["none", "apple", "local"].contains(str) {
+                settings.cleanupMode = str
+                AppLog.event("settings: cleanup mode = \(str)")
             }
         case "meetingMixMic":
             if let bool = value as? Bool { settings.meetingMixMic = bool }

@@ -21,9 +21,11 @@ export const ui = $state({
     aiEnabled: true,
     dictationCleanupEnabled: true,
     cleanupModelEnabled: false,
+    cleanupMode: 'none', // 'none' | 'apple' | 'local'
     appearance: 'system', // 'system' | 'light' | 'dark'
   },
   cleanupModel: { status: 'notDownloaded', fraction: 0, error: '' },
+  cleanupMode: 'none', // 'none' | 'apple' | 'local'
   permissions: { mic: false, ax: false, screen: false },
   model: { status: 'notDownloaded', fraction: 0, error: '' },
   modelsExist: false,

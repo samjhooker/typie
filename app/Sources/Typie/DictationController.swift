@@ -110,7 +110,7 @@ final class DictationController: ObservableObject {
             }
             try capture.start()
             phase = .listening
-            if settings?.dictationCleanupEnabled == true {
+            if settings?.cleanupMode == "apple" {
                 DictationCleanup.prewarm()
             }
             SoundPlayer.playPress()
@@ -171,14 +171,16 @@ final class DictationController: ObservableObject {
             AppLog.event("transcribed in \(Int(ms))ms: \"\(text)\"")
             var finalText = text
             var totalMs = ms
-            if settings?.dictationCleanupEnabled == true,
+            let cleanupMode = settings?.cleanupMode ?? "none"
+            if cleanupMode != "none",
                text.split(separator: " ").count >= 4 {
                 let cleanupStarted = Date()
-                let cleaned: String?
-                if settings?.cleanupModelEnabled == true,
-                   CleanupModelManager.shared.isReady {
+                var cleaned: String?
+                if cleanupMode == "local", CleanupModelManager.shared.isReady {
                     cleaned = await callCleanupServer(text)
-                } else {
+                }
+                if cleaned == nil {
+                    // apple mode, or local model unavailable/failed: Apple Intelligence fallback
                     cleaned = await DictationCleanup.clean(text)
                 }
                 totalMs += Date().timeIntervalSince(cleanupStarted) * 1_000

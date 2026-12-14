@@ -1,8 +1,7 @@
 import Foundation
 
-/// Manages download and lifecycle of the on-device text cleanup model
-/// (T5-small fine-tuned for dictation cleanup: punctuation, paragraph breaks,
-/// filler-word removal). Model files live in ~/Library/Application Support/typie/models/cleanup-model/
+/// Manages download and lifecycle of the on-device text cleanup model.
+/// Model files live in ~/Library/Application Support/typie/models/cleanup-model/
 @MainActor
 final class CleanupModelManager {
     static let shared = CleanupModelManager()
@@ -23,13 +22,10 @@ final class CleanupModelManager {
     private init() {}
 
     static func modelsExist() -> Bool {
-        let dir = AppPaths.cleanupModelDir
-        return FileManager.default.fileExists(atPath: dir.appendingPathComponent("model.safetensors").path)
+        FileManager.default.fileExists(
+            atPath: AppPaths.cleanupModelDir.appendingPathComponent("model.safetensors").path)
     }
 
-    /// Downloads model files from the release server into AppPaths.cleanupModelDir
-    /// and starts the local HTTP server on port 8765.
-    /// After the first run the app never touches the network again.
     func downloadAndLoad() async throws {
         guard status != .ready else { return }
         status = Self.modelsExist() ? .loading : .downloading(0)
@@ -54,51 +50,38 @@ final class CleanupModelManager {
         status = .notDownloaded
     }
 
-    // MARK: - Private
+    // MARK: - Download
 
-    /// Base URL for model file downloads. Point this at your GitHub release assets
-    /// or Hugging Face repo before shipping.
     private static let modelBaseURL = "https://github.com/samjhooker/typie/releases/download/v1/"
 
     private func downloadModel() async throws {
-        let dir = AppPaths.cleanupModelDir
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: AppPaths.cleanupModelDir, withIntermediateDirectories: true)
 
         let files = [
-            "config.json",
-            "generation_config.json",
-            "model.safetensors",
-            "special_tokens_map.json",
-            "spiece.model",
-            "tokenizer_config.json",
-            "tokenizer.json",
-            "added_tokens.json",
-            "formatter.json",
-            "normalize.py",
-            "train.py",
-            "train_all.py",
+            "config.json", "generation_config.json", "model.safetensors",
+            "special_tokens_map.json", "spiece.model", "tokenizer_config.json",
+            "tokenizer.json", "added_tokens.json", "formatter.json",
+            "normalize.py", "train.py", "train_all.py",
         ]
 
-        for i in files.indices {
-            let file = files[i]
+        for (i, file) in files.enumerated() {
             guard let url = URL(string: Self.modelBaseURL + file) else {
                 throw CleanupError.invalidURL(file)
             }
-            let dest = dir.appendingPathComponent(file)
             let progress = Double(i) / Double(files.count)
-
             Task { @MainActor [weak self] in
                 guard let self, case .downloading = self.status else { return }
                 self.status = .downloading(progress)
             }
 
-            // model.safetensors is ~231MB: stream to disk via a download
-            // task instead of buffering the whole thing in memory.
+            // model.safetensors is ~231MB: stream to disk, don't buffer in RAM.
             if file == "model.safetensors" {
                 let (tempURL, response) = try await URLSession.shared.download(from: url)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw CleanupError.downloadFailed(file, statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1)
                 }
+                let dest = AppPaths.cleanupModelDir.appendingPathComponent(file)
                 if FileManager.default.fileExists(atPath: dest.path) {
                     try FileManager.default.removeItem(at: dest)
                 }
@@ -108,54 +91,78 @@ final class CleanupModelManager {
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw CleanupError.downloadFailed(file, statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1)
                 }
-                try data.write(to: dest)
+                try data.write(to: AppPaths.cleanupModelDir.appendingPathComponent(file))
             }
         }
     }
 
-    private func startCleanupServer() async throws {
-        guard let pythonURL = findPython() else {
-            throw CleanupError.pythonNotFound
-        }
+    // MARK: - Server
 
-        // The server script is bundled in the app (not downloaded). SPM
-        // processes Sources/Typie/Resources into typie_Typie.bundle, so the
-        // script lands INSIDE that bundle, not at Contents/Resources/.
-        let scriptCandidates: [URL?] = [
+    private func startCleanupServer() async throws {
+        guard let (pythonURL, pythonVersion) = await findWorkingPython() else {
+            throw CleanupError.pythonMissingDeps
+        }
+        AppLog.event("cleanup model: using Python \(pythonVersion)")
+
+        // SPM processes Sources/Typie/Resources into typie_Typie.bundle, so
+        // the script lands INSIDE that bundle, not at Contents/Resources/.
+        let scriptCandidates: [URL] = [
             Bundle.typieResources?.url(forResource: "cleanup_server", withExtension: "py"),
             Bundle.main.resourceURL?.appendingPathComponent("cleanup_server.py"),
-            Bundle.main.resourceURL?.appendingPathComponent("typie_Typie.bundle/cleanup_server.py"),
-        ]
-        guard let scriptURL = scriptCandidates.compactMap({ $0 }).first(where: {
+            Bundle.main.bundleURL.appendingPathComponent("typie_Typie.bundle/cleanup_server.py"),
+        ].compactMap { $0 }
+        guard let scriptURL = scriptCandidates.first(where: {
             FileManager.default.fileExists(atPath: $0.path)
         }) else {
             throw CleanupError.scriptNotFound
         }
 
-        let modelDir = AppPaths.cleanupModelDir.path
+        let logFile = AppPaths.cleanupModelDir.appendingPathComponent("cleanup_server.log")
+        try? FileManager.default.removeItem(at: logFile)
 
         let process = Process()
         process.executableURL = pythonURL
         process.arguments = [scriptURL.path]
-        // the server reads its config from the environment
         process.environment = [
-            "MODEL_DIR": modelDir,
+            "MODEL_DIR": AppPaths.cleanupModelDir.path,
             "QUANT": "int8",
             "PORT": "8765",
         ]
 
+        // Capture stdout/stderr to a log file so failures are debuggable.
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+
+        let logHandle = try FileHandle(forWritingTo: logFile)
+        outPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty { try? logHandle.write(contentsOf: data) }
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty { try? logHandle.write(contentsOf: data) }
+        }
+
         try process.run()
         cleanupProcess = process
 
-        // Wait for the server: first launch also loads the 231MB model
-        // into memory, which takes 10-20s. 60s of polling is plenty.
+        // First launch also loads the 231MB model: allow up to 60s.
         for _ in 0..<120 {
-            try await Task.sleep(nanoseconds: 500_000_000) // 0.5s
+            try await Task.sleep(nanoseconds: 500_000_000)
             if await checkServerReady() {
+                AppLog.event("cleanup model: server ready")
                 return
             }
+            // process died early? surface its log immediately
+            if process.isRunning == false {
+                let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+                throw CleanupError.serverLaunchFailed(String(log.suffix(400)))
+            }
         }
-        throw CleanupError.serverStartTimeout
+        let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+        throw CleanupError.serverStartTimeout(String(log.suffix(400)))
     }
 
     private func checkServerReady() async -> Bool {
@@ -170,33 +177,64 @@ final class CleanupModelManager {
         }
     }
 
-    private func findPython() -> URL? {
+    /// Probe candidate Pythons for torch + transformers + quanto.
+    private func findWorkingPython() async -> (URL, String)? {
         let candidates = [
-            URL(fileURLWithPath: "/usr/bin/python3"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/python3"),
             URL(fileURLWithPath: "/usr/local/bin/python3"),
+            URL(fileURLWithPath: "/usr/bin/python3"),
         ]
-        for c in candidates {
-            if FileManager.default.isExecutableFile(atPath: c.path) {
-                return c
+
+        for pythonURL in candidates {
+            guard FileManager.default.isExecutableFile(atPath: pythonURL.path) else { continue }
+
+            let proc = Process()
+            proc.executableURL = pythonURL
+            proc.arguments = [
+                "-c",
+                "import torch, transformers; from transformers import QuantoConfig; print(torch.__version__)",
+            ]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = Pipe()
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0 {
+                    let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    let version = String(data: data, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "unknown"
+                    return (pythonURL, "torch \(version)")
+                }
+            } catch {
+                continue
             }
         }
         return nil
     }
 
     enum CleanupError: LocalizedError {
-        case pythonNotFound
+        case pythonMissingDeps
         case scriptNotFound
-        case serverStartTimeout
+        case serverStartTimeout(String)
+        case serverLaunchFailed(String)
         case invalidURL(String)
         case downloadFailed(String, statusCode: Int)
 
         var errorDescription: String? {
             switch self {
-            case .pythonNotFound: return "Python 3 not found on this system"
-            case .scriptNotFound: return "Cleanup server script not found in app bundle"
-            case .serverStartTimeout: return "Cleanup server failed to start"
-            case .invalidURL(let file): return "Invalid download URL for \(file)"
-            case .downloadFailed(let file, let statusCode): return "Failed to download \(file) (HTTP \(statusCode))"
+            case .pythonMissingDeps:
+                return "Cleanup model needs Python with torch + transformers + quanto. Install with: pip3 install torch transformers optimum-quanto"
+            case .scriptNotFound:
+                return "Cleanup server script not found in app bundle"
+            case .serverStartTimeout(let log):
+                return "Cleanup server failed to start. Log:\n\(log)"
+            case .serverLaunchFailed(let log):
+                return "Cleanup server crashed. Log:\n\(log)"
+            case .invalidURL(let file):
+                return "Invalid download URL for \(file)"
+            case .downloadFailed(let file, let statusCode):
+                return "Failed to download \(file) (HTTP \(statusCode))"
             }
         }
     }
