@@ -312,6 +312,9 @@ final class WebUIController: NSObject, NSWindowDelegate {
         ModelManager.shared.objectWillChange
             .sink { [weak self] _ in self?.schedulePush() }
             .store(in: &cancellables)
+        CleanupModelManager.shared.objectWillChange
+            .sink { [weak self] _ in self?.schedulePush() }
+            .store(in: &cancellables)
         DiarizeStore.shared.objectWillChange
             .sink { [weak self] _ in self?.schedulePush() }
             .store(in: &cancellables)

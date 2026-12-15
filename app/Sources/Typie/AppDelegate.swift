@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let settings = SettingsStore.shared
         settings.syncLaunchAtLogin()
+        settings.loadCleanupModelIfNeeded()
         DictationController.shared.configure(settings: settings)
         menuController.setUp(appDelegate: self)
         menuController.refreshMenuTitle()

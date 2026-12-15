@@ -111,7 +111,7 @@ final class SettingsStore: ObservableObject {
     @Published var dictationCleanupEnabled: Bool {
         didSet { defaults.set(dictationCleanupEnabled, forKey: "dictationCleanupEnabled") }
     }
-    /// Use the local T5 cleanup model (downloads ~242MB on first use). Default OFF.
+    /// Use the local T5 cleanup model (downloads ~80MB on first use). Default OFF.
     @Published var cleanupModelEnabled: Bool {
         didSet {
             defaults.set(cleanupModelEnabled, forKey: "cleanupModelEnabled")
@@ -122,10 +122,10 @@ final class SettingsStore: ObservableObject {
     @Published var cleanupMode: String {
         didSet {
             defaults.set(cleanupMode, forKey: "cleanupMode")
-            // keep legacy flags in sync for onboarding / older call sites
+            // keep legacy flags in sync for onboarding / older call sites;
+            // cleanupModelEnabled's observer handles loading/unloading
             dictationCleanupEnabled = (cleanupMode != "none")
             cleanupModelEnabled = (cleanupMode == "local")
-            updateCleanupModel()
         }
     }
     /// "system" (follows macOS) | "light" | "dark", webui + window chrome
@@ -160,18 +160,22 @@ final class SettingsStore: ObservableObject {
         aiEnabled = defaults.object(forKey: "aiEnabled") as? Bool ?? true
         let wasCleanup = defaults.object(forKey: "dictationCleanupEnabled") as? Bool ?? true
         let wasLocal = defaults.object(forKey: "cleanupModelEnabled") as? Bool ?? false
-        dictationCleanupEnabled = wasCleanup
-        cleanupModelEnabled = wasLocal
         // migrate: derive mode from legacy flags on first run under the new setting
+        let mode: String
         if let stored = defaults.string(forKey: "cleanupMode") {
-            cleanupMode = stored
+            mode = stored
         } else if wasLocal {
-            cleanupMode = "local"
+            mode = "local"
         } else if wasCleanup {
-            cleanupMode = "apple"
+            mode = "apple"
         } else {
-            cleanupMode = "none"
+            mode = "none"
         }
+        // first assignments don't fire didSet, so the app delegate starts the
+        // model once instead of the migration also kicking off a load here
+        dictationCleanupEnabled = (mode != "none")
+        cleanupModelEnabled = (mode == "local")
+        cleanupMode = mode
         appearance = defaults.string(forKey: "appearance") ?? "system"
         Self.applyAppearance(appearance)
     }
@@ -194,10 +198,14 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Starts the local cleanup model at launch when it's the selected mode.
+    func loadCleanupModelIfNeeded() {
+        if cleanupMode == "local" { updateCleanupModel() }
+    }
+
     /// Applies the current launch-at-login preference to the system.
     /// Called once at app start since init assignments don't fire didSet.
     func syncLaunchAtLogin() {
-        if cleanupMode == "local" { updateCleanupModel() }
         guard #available(macOS 13.0, *) else { return }
         do {
             let service = SMAppService.mainApp

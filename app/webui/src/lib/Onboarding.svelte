@@ -463,7 +463,7 @@
               <div class="body">
                 <header class="rowhead">
                   <strong>the pen</strong><span class="mono-kicker"
-                    >cleanup · optional · ~242 mb</span
+                    >cleanup · optional · ~80 mb</span
                   >
                 </header>
                 {#if cleanupReady}
@@ -491,7 +491,7 @@
                   </div>
                   <p class="stat">
                     {cleanupFraction > 0.01
-                      ? `${Math.round(cleanupFraction * 100)}% · ~${Math.round(cleanupFraction * 242)} / ~242 mb`
+                      ? `${Math.round(cleanupFraction * 100)}% · ~${Math.round(cleanupFraction * 80)} / ~80 mb`
                       : 'starting…'}
                   </p>
                 {:else}
